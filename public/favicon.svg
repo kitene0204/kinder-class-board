@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE8F0"/>
+      <stop offset="50%" stop-color="#FFF7DF"/>
+      <stop offset="100%" stop-color="#DCF5EE"/>
+    </linearGradient>
+    <linearGradient id="sunGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE67A"/>
+      <stop offset="100%" stop-color="#FFB957"/>
+    </linearGradient>
+    <linearGradient id="leafL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7DE2C4"/>
+      <stop offset="100%" stop-color="#48C29F"/>
+    </linearGradient>
+    <linearGradient id="leafR" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9BEBD2"/>
+      <stop offset="100%" stop-color="#5FD0AF"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded pastel badge -->
+  <rect x="6" y="6" width="116" height="116" rx="34" fill="url(#bgGrad)" stroke="#FFD0B0" stroke-width="5"/>
+  <!-- Soft floating sparkles -->
+  <circle cx="28" cy="30" r="6" fill="#FF9EB5" opacity="0.85"/>
+  <circle cx="101" cy="31" r="5" fill="#7AC7F6" opacity="0.9"/>
+  <path d="M98 86 L101 92 L107 95 L101 98 L98 104 L95 98 L89 95 L95 92 Z" fill="#FFB570"/>
+  <!-- Cute sprout on top -->
+  <path d="M64 36 C64 26, 64 23, 64 23" stroke="#48C29F" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+  <path d="M64 29 C56 17, 42 18, 43 28 C44 35, 56 36, 64 29 Z" fill="url(#leafL)"/>
+  <path d="M64 29 C72 17, 86 18, 85 28 C84 35, 72 36, 64 29 Z" fill="url(#leafR)"/>
+  <!-- Sun / Chick warm body -->
+  <circle cx="64" cy="70" r="34" fill="url(#sunGrad)" stroke="#F59E3F" stroke-width="3.5"/>
+  <!-- Rosy cheeks -->
+  <ellipse cx="44" cy="76" rx="6.5" ry="4.5" fill="#FF8FA3" opacity="0.7"/>
+  <ellipse cx="84" cy="76" rx="6.5" ry="4.5" fill="#FF8FA3" opacity="0.7"/>
+  <!-- Cute eyes -->
+  <circle cx="51" cy="67" r="4.5" fill="#3D312E"/>
+  <circle cx="49.5" cy="65.5" r="1.6" fill="#FFFFFF"/>
+  <circle cx="77" cy="67" r="4.5" fill="#3D312E"/>
+  <circle cx="75.5" cy="65.5" r="1.6" fill="#FFFFFF"/>
+  <!-- Happy smile -->
+  <path d="M56 75 Q64 83 72 75" stroke="#3D312E" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <!-- Mini checklist pill at bottom -->
+  <rect x="34" y="95" width="60" height="17" rx="8.5" fill="#FFFFFF" stroke="#6FD6B5" stroke-width="2.5"/>
+  <path d="M44 103.5 L47.5 107 L53.5 100.5" stroke="#48C29F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="59" y="101.5" width="24" height="4" rx="2" fill="#FF8FA3"/>
+</svg>
