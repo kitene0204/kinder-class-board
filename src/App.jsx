@@ -220,7 +220,7 @@ export default function App() {
     });
   };
 
-  const handleSaveHiClass = ({ topic, studentNames, tone, text }) => {
+  const handleSaveHiClass = ({ topic, studentNames, traits, tone, text, photoDataUrl }) => {
     soundEngine.playItemPop();
     updateState((prev) => ({
       ...prev,
@@ -230,8 +230,10 @@ export default function App() {
           createdAt: `${selectedDate} ${getCurrentHHMM()}`,
           topic,
           studentNames,
+          traits: traits || [],
           tone,
           text,
+          photoDataUrl: photoDataUrl || null,
         },
         ...(prev.hiclassHistory || []),
       ],
@@ -337,6 +339,9 @@ export default function App() {
             history={state.hiclassHistory || []}
             onSaveToHistory={handleSaveHiClass}
             onDeleteHistory={handleDeleteHiClass}
+            onUpdateStudentTraits={(studentId, traits) =>
+              handleUpdateStudent(studentId, { traits })
+            }
           />
         )}
 

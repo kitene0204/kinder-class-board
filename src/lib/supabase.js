@@ -65,6 +65,40 @@ function saveLocalRoomState(roomCode, state) {
   }
 }
 
+function makeBroadcastSafeState(state) {
+  try {
+    const raw = JSON.stringify(state);
+    if (raw.length <= 180000) return state;
+    // Realtime Broadcast payload 안전 크기(180KB 이하) 유지를 위해 오래된 항목부터 이미지 DataURL만 경량화
+    const cloned = {
+      ...state,
+      hiclassHistory: (state.hiclassHistory || []).map((item, idx) =>
+        idx >= 2 && item.photoDataUrl ? { ...item, photoDataUrl: undefined, photoTrimmed: true } : item
+      ),
+    };
+    return cloned;
+  } catch {
+    return state;
+  }
+}
+
+function mergePreservingLocalPhotos(localState, remoteState) {
+  if (!localState?.hiclassHistory?.length || !remoteState?.hiclassHistory?.length) {
+    return remoteState;
+  }
+  const localPhotoMap = new Map(
+    localState.hiclassHistory.filter((h) => h.photoDataUrl).map((h) => [h.id, h.photoDataUrl])
+  );
+  return {
+    ...remoteState,
+    hiclassHistory: remoteState.hiclassHistory.map((item) =>
+      !item.photoDataUrl && item.photoTrimmed && localPhotoMap.has(item.id)
+        ? { ...item, photoDataUrl: localPhotoMap.get(item.id), photoTrimmed: false }
+        : item
+    ),
+  };
+}
+
 function shouldAcceptRemote(localState, remoteState) {
   if (!remoteState || !Array.isArray(remoteState.students)) return false;
   if (!localState) return true;
@@ -158,7 +192,7 @@ export function useClassroomSync() {
               event: 'state-update',
               payload: {
                 senderId: clientIdRef.current,
-                state: next,
+                state: makeBroadcastSafeState(next),
               },
             })
             .catch(() => {});
@@ -229,9 +263,10 @@ export function useClassroomSync() {
       if (!active || !payload || payload.senderId === clientId) return;
       const incoming = payload.state;
       if (shouldAcceptRemote(stateRef.current, incoming)) {
-        stateRef.current = incoming;
-        saveLocalRoomState(roomCode, incoming);
-        setState(incoming);
+        const merged = mergePreservingLocalPhotos(stateRef.current, incoming);
+        stateRef.current = merged;
+        saveLocalRoomState(roomCode, merged);
+        setState(merged);
         setSyncStatus((s) => ({ ...s, lastSyncedAt: Date.now() }));
       }
     });
@@ -245,7 +280,7 @@ export function useClassroomSync() {
           event: 'state-update',
           payload: {
             senderId: clientId,
-            state: stateRef.current,
+            state: makeBroadcastSafeState(stateRef.current),
           },
         })
         .catch(() => {});

@@ -53,6 +53,50 @@ function makeHashtags(className, topic, names) {
 }
 
 /**
+ * 선택된 아이들의 프로필 특징(traits), 고정 특이사항(pinnedNote), 관찰 메모(notes)에서
+ * 하이클래스 멘트에 바로 연동할 수 있는 추천 특징/행동 항목을 추출합니다.
+ */
+export function extractStudentLinkedSuggestions(students = []) {
+  const traitSuggestions = [];
+  const actionSuggestions = [];
+  const seenTraits = new Set();
+  const seenActions = new Set();
+
+  for (const st of students) {
+    for (const tr of st.traits || []) {
+      const clean = tr.trim();
+      if (clean && !seenTraits.has(clean)) {
+        seenTraits.add(clean);
+        traitSuggestions.push({ studentName: st.name, text: clean, source: '프로필 특징' });
+      }
+    }
+    if (st.pinnedNote && st.pinnedNote.trim()) {
+      const firstSentence = st.pinnedNote.trim().split(/[.!?]\s+/)[0].trim();
+      if (firstSentence && firstSentence.length <= 42 && !seenActions.has(firstSentence)) {
+        seenActions.add(firstSentence);
+        actionSuggestions.push({
+          studentName: st.name,
+          text: firstSentence,
+          source: '고정 특이사항',
+        });
+      }
+    }
+    for (const n of (st.notes || []).slice(0, 2)) {
+      const content = (n.content || '').trim();
+      if (content && !seenActions.has(content)) {
+        seenActions.add(content);
+        actionSuggestions.push({
+          studentName: st.name,
+          text: content,
+          source: `${n.tag || '#관찰'} (${n.date})`,
+        });
+      }
+    }
+  }
+  return { traitSuggestions, actionSuggestions };
+}
+
+/**
  * 3가지 문체/구성으로 하이클래스 사진 멘트 3개 시안을 동시에 생성합니다.
  */
 export function generateHiClassDrafts({
@@ -62,6 +106,7 @@ export function generateHiClassDrafts({
   traits = [],
   customTrait = '',
   actionText = '',
+  hasPhoto = false,
   tone = 'warm', // 'warm' | 'bubbly' | 'observe'
   length = 'medium', // 'short' | 'medium' | 'rich'
   includeClosing = true,
@@ -82,6 +127,7 @@ export function generateHiClassDrafts({
   const actionDone = cleanSentenceEnd(rawAction);
 
   const tags = includeHashtags ? `\n\n${makeHashtags(className, topic, cleanNames)}` : '';
+  const photoHint = hasPhoto ? '사진 속 ' : '';
 
   const closingByTone = {
     warm: '가정에서도 오늘 어떤 재미있는 일이 있었는지 다정하게 이야기 나누어 보세요. 💛',
@@ -100,30 +146,30 @@ export function generateHiClassDrafts({
   if (tone === 'warm') {
     draft1 =
       length === 'short'
-        ? `오늘은 '${topic}' 시간을 가졌어요! ${traitPhrase} ${subjectWithSubjParticle} ${actionDone}${closings.a}${tags}`
+        ? `오늘은 '${topic}' 시간을 가졌어요! ${photoHint}${traitPhrase} ${subjectWithSubjParticle} ${actionDone}${closings.a}${tags}`
         : length === 'medium'
-          ? `따스한 하루, 우리 ${className} 친구들과 '${topic}' 놀이를 함께했어요. 🌼\n${traitPhrase} ${subjectWithTopicParticle} ${actionDone} 작은 손끝과 환한 웃음에서 하루가 다르게 자라나는 마음이 느껴졌답니다.${closings.a}${tags}`
-          : `오늘 ${className} 교실에는 '${topic}' 활동의 즐거운 웃음소리가 가득 퍼졌어요! 🌷\n특히 ${traitPhrase} ${subjectWithTopicParticle} 활동 내내 눈을 반짝이며 ${actionDone}\n놀이를 마친 뒤에도 스스로 주변을 정리하고 친구들과 소감을 나누는 기특한 모습에 선생님도 큰 감동을 받았답니다.${closings.a}${tags}`;
+          ? `따스한 하루, 우리 ${className} 친구들과 '${topic}' 놀이를 함께했어요. 🌼\n${photoHint}${traitPhrase} ${subjectWithTopicParticle} ${actionDone} 작은 손끝과 환한 웃음에서 하루가 다르게 자라나는 마음이 느껴졌답니다.${closings.a}${tags}`
+          : `오늘 ${className} 교실에는 '${topic}' 활동의 즐거운 웃음소리가 가득 퍼졌어요! 🌷\n특히 ${photoHint}${traitPhrase} ${subjectWithTopicParticle} 활동 내내 눈을 반짝이며 ${actionDone}\n놀이를 마친 뒤에도 스스로 주변을 정리하고 친구들과 소감을 나누는 기특한 모습에 선생님도 큰 감동을 받았답니다.${closings.a}${tags}`;
   } else if (tone === 'bubbly') {
     draft1 =
       length === 'short'
-        ? `짜잔~! 오늘의 '${topic}' 하이라이트! 🎉 ${subjectWithSubjParticle} ${actionDone}${closings.b}${tags}`
+        ? `짜잔~! 오늘의 '${topic}' 하이라이트! 🎉 ${photoHint}${subjectWithSubjParticle} ${actionDone}${closings.b}${tags}`
         : length === 'medium'
-          ? `우와! 오늘은 신나는 '${topic}' 시간이었어요! 🎈\n${traitPhrase} ${subjectWithTopicParticle} ${actionDone} 사진만 보아도 그 순간의 활기찬 에너지가 고스란히 전해지죠?${closings.b}${tags}`
-          : `두근두근! 오늘 ${className}의 '${topic}' 놀이 현장을 살짝 공개합니다! 📸✨\n${traitPhrase} ${subjectWithTopicParticle} 시작부터 끝까지 신이 나서 ${actionDone}\n서로의 작품을 보며 "우와, 멋지다!" 하고 칭찬해 주는 모습까지 정말 사랑스러운 하루였어요!${closings.b}${tags}`;
+          ? `우와! 오늘은 신나는 '${topic}' 시간이었어요! 🎈\n${photoHint}${traitPhrase} ${subjectWithTopicParticle} ${actionDone} 사진만 보아도 그 순간의 활기찬 에너지가 고스란히 전해지죠?${closings.b}${tags}`
+          : `두근두근! 오늘 ${className}의 '${topic}' 놀이 현장을 살짝 공개합니다! 📸✨\n${photoHint}${traitPhrase} ${subjectWithTopicParticle} 시작부터 끝까지 신이 나서 ${actionDone}\n서로의 작품을 보며 "우와, 멋지다!" 하고 칭찬해 주는 모습까지 정말 사랑스러운 하루였어요!${closings.b}${tags}`;
   } else {
     draft1 =
       length === 'short'
-        ? `[${topic} 활동 기록] ${subjectWithTopicParticle} ${traitPhrase} 태도로 ${actionDone}${tags}`
+        ? `[${topic} 활동 기록] ${photoHint}${subjectWithTopicParticle} ${traitPhrase} 태도로 ${actionDone}${tags}`
         : length === 'medium'
-          ? `오늘 '${topic}' 시간에 ${subjectWithTopicParticle} ${traitPhrase} 모습을 보여주었습니다. ${actionDone} 놀이 과정에서 스스로 시도하고 표현하려는 집중력이 돋보인 유익한 시간이었습니다.${closings.c}${tags}`
-          : `오늘 ${className} '${topic}' 활동에서는 아이들의 주도적인 탐색이 빛났습니다. ${traitPhrase} ${subjectWithTopicParticle} 호기심을 바탕으로 ${actionDone} 친구들의 의견에 귀를 기울이며 협력하는 태도를 통해 한 단계 더 성장한 모습을 확인할 수 있었습니다.${closings.c}${tags}`;
+          ? `오늘 '${topic}' 시간에 ${photoHint}${subjectWithTopicParticle} ${traitPhrase} 모습을 보여주었습니다. ${actionDone} 놀이 과정에서 스스로 시도하고 표현하려는 집중력이 돋보인 유익한 시간이었습니다.${closings.c}${tags}`
+          : `오늘 ${className} '${topic}' 활동에서는 아이들의 주도적인 탐색이 빛났습니다. ${photoHint}${traitPhrase} ${subjectWithTopicParticle} 호기심을 바탕으로 ${actionDone} 친구들의 의견에 귀를 기울이며 협력하는 태도를 통해 한 단계 더 성장한 모습을 확인할 수 있었습니다.${closings.c}${tags}`;
   }
 
   // 시안 2: 감성 스토리텔링형
   const draft2 =
     length === 'short'
-      ? `오늘 '${topic}' 활동에서 ${subjectWithSubjParticle} ${traitPhrase} 모습으로 반짝였어요! ${actionDone}${tags}`
+      ? `오늘 '${topic}' 활동에서 ${photoHint}${subjectWithSubjParticle} ${traitPhrase} 모습으로 반짝였어요! ${actionDone}${tags}`
       : `오늘 '${topic}' 활동 속 ${firstChild}${cleanNames.length > 1 ? ' 등 우리 친구들' : ''}의 행복한 순간을 담았어요! 📷\n${traitPhrase} ${subjectWithTopicParticle} ${actionDone}\n찰칵 찍힌 사진 한 장 한 장마다 오늘의 설렘과 성장이 가득 담겨 있답니다.${closings.b}${tags}`;
 
   // 시안 3: 부모님 소통·칭찬형

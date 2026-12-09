@@ -18,6 +18,7 @@ export function ChildDetailModal({
   const [avatarId, setAvatarId] = useState(student.avatarId);
   const [pickup, setPickup] = useState(student.pickup);
   const [allergyInput, setAllergyInput] = useState((student.allergies || []).join(', '));
+  const [traitsInput, setTraitsInput] = useState((student.traits || []).join(', '));
   const [pinnedNote, setPinnedNote] = useState(student.pinnedNote || '');
 
   const [noteTag, setNoteTag] = useState(NOTE_TAGS[0]);
@@ -35,11 +36,16 @@ export function ChildDetailModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const parsedTraits = traitsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     onUpdateStudent(student.id, {
       name: name.trim() || student.name,
       avatarId,
       pickup,
       allergies: parsedAllergies,
+      traits: parsedTraits,
       pinnedNote: pinnedNote.trim(),
     });
   };
@@ -359,6 +365,18 @@ export function ChildDetailModal({
                 placeholder="예: 우유, 계란, 복숭아"
                 value={allergyInput}
                 onChange={(e) => setAllergyInput(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '0.88rem', marginBottom: 4 }}>
+                ✨ 우리 아이 대표 특징 (쉼표로 구분 · 하이클래스 멘트에 자동 연동)
+              </label>
+              <input
+                className="pastel-input"
+                placeholder="예: 그림 그리기를 좋아하는, 친구와 잘 어울리는"
+                value={traitsInput}
+                onChange={(e) => setTraitsInput(e.target.value)}
               />
             </div>
 

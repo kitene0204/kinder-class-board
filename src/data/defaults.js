@@ -57,6 +57,7 @@ export function createInitialClassroomState() {
       avatarId: 'rabbit',
       pickup: '도보 하원',
       allergies: [],
+      traits: ['그림 그리기를 좋아하는', '정리정돈을 즐겨 하는'],
       pinnedNote: '그림 그리기를 아주 좋아하고 정리정돈 도우미를 즐겨 해요.',
       notes: [
         { id: 'n-1', date: today, tag: '#칭찬', content: '아침에 친구 우산 정리하는 걸 먼저 도와주었어요.', createdAt: '09:15' },
@@ -69,6 +70,7 @@ export function createInitialClassroomState() {
       avatarId: 'bear',
       pickup: '차량 1호차',
       allergies: ['복숭아'],
+      traits: ['이야기 나누기에 적극적인', '밝게 인사하는'],
       pinnedNote: '점심 먹고 물약(콧물약) 1포 복용 확인 필요! 복숭아 간식 제외하기.',
       notes: [
         { id: 'n-2', date: today, tag: '#학부모요청', content: '어제 저녁부터 콧물이 살짝 있어 점심 식후 약 부탁하셨어요.', createdAt: '08:50' },
@@ -91,6 +93,7 @@ export function createInitialClassroomState() {
       avatarId: 'fox',
       pickup: '차량 2호차',
       allergies: ['땅콩'],
+      traits: ['블록 쌓기 집중력이 높은', '창의적인 아이디어를 내는'],
       pinnedNote: '블록 쌓기 집중력이 아주 좋아요. 견과류 간식 주의!',
       notes: [],
     },
@@ -209,6 +212,7 @@ export function createInitialClassroomState() {
         createdAt: `${today} 11:20`,
         topic: '블록·구성놀이',
         studentNames: ['김서아', '최도윤'],
+        traits: ['눈을 반짝이며 집중하는', '친구와 다정하게 협력하는'],
         tone: 'warm',
         text: '오늘은 알록달록한 나무 블록으로 우리 반만의 멋진 마을을 만들어 보았어요! 서아와 도윤이가 서로 블록을 건네주며 높은 다리를 완성하고 환하게 웃는 모습이 정말 사랑스러웠답니다. 💛 #유치원일상 #햇살반 #블록놀이',
       },
