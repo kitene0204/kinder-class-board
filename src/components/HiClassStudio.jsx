@@ -12,29 +12,45 @@ import {
   X,
   RotateCcw,
   CheckCircle2,
+  Wand2,
+  KeyRound,
 } from 'lucide-react';
 import {
   HICLASS_TOPICS,
   HICLASS_TRAITS,
-  HICLASS_ACTIONS_QUICK,
+  WEATHER_MOODS,
+  ALL_PRESET_ACTIONS,
+  detectSeasonMood,
+  getRecommendedActions,
   extractStudentLinkedSuggestions,
+  filterRelevantProfileTraits,
   generateHiClassDrafts,
 } from '../lib/hiclassGenerator';
 import { compressActivityImage, renderHiClassCardPng } from '../lib/imageUtils';
+import {
+  analyzeActivityPhotoWithGemini,
+  getSavedGeminiKey,
+  saveGeminiKey,
+} from '../lib/visionHelper';
 import { AnimalAvatar } from './Avatars';
 
-function createWorkspaceConfig(students, overrides = {}) {
+function createWorkspaceConfig(students, selectedDate, overrides = {}) {
+  const topic = overrides.topic || '자유놀이';
   const defaultIds = students[0] ? [students[0].id] : [];
-  const defaultTraits =
-    students[0]?.traits?.length > 0
-      ? [students[0].traits[0]]
-      : ['눈을 반짝이며 집중하는'];
+  const initialMood = detectSeasonMood({
+    weatherMood: overrides.weatherMood || 'auto',
+    selectedDate,
+    topic,
+  });
+  const defaultAction = getRecommendedActions(topic, initialMood)[0];
+
   return {
-    topic: '블록·구성놀이',
+    topic,
+    weatherMood: 'auto',
     selectedIds: defaultIds,
-    selectedTraits: defaultTraits,
+    selectedTraits: [],
     customTrait: '',
-    actionText: HICLASS_ACTIONS_QUICK[0],
+    actionText: defaultAction,
     tone: 'warm',
     length: 'medium',
     includeClosing: true,
@@ -47,6 +63,7 @@ function createWorkspaceConfig(students, overrides = {}) {
 
 export function HiClassStudio({
   className,
+  selectedDate,
   students,
   history,
   onSaveToHistory,
@@ -58,9 +75,16 @@ export function HiClassStudio({
   const [autoLinkTraits, setAutoLinkTraits] = useState(true);
   const [photoQueue, setPhotoQueue] = useState([]);
   const [activePhotoId, setActivePhotoId] = useState(null);
-  const [fallbackConfig, setFallbackConfig] = useState(() => createWorkspaceConfig(students));
+  const [fallbackConfig, setFallbackConfig] = useState(() =>
+    createWorkspaceConfig(students, selectedDate)
+  );
   const [copiedId, setCopiedId] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
+
+  // Optional Gemini Vision photo analyzer state (user-provided key in localStorage)
+  const [geminiKey, setGeminiKey] = useState(() => getSavedGeminiKey());
+  const [showAiKeyBox, setShowAiKeyBox] = useState(false);
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
 
   const activePhoto = photoQueue.find((p) => p.id === activePhotoId) || null;
   const current = activePhoto || fallbackConfig;
@@ -69,22 +93,50 @@ export function HiClassStudio({
     setStatusNotice(msg);
     setTimeout(() => {
       setStatusNotice((cur) => (cur === msg ? '' : cur));
-    }, 2400);
+    }, 2600);
   };
 
+  /**
+   * 상태 변경 시:
+   * - 사용자가 직접 타이핑하지 않은 기본 프리셋 행동 문구라면 새 주제/날씨에 맞는 추천 행동으로 자동 전환
+   * - 수동 편집하지 않았다면 3가지 시안이 자동으로 재조합되도록 manualDrafts 유지 관리
+   */
   const updateCurrent = (mutator) => {
+    const applyWithSmartSync = (prev) => {
+      const next = typeof mutator === 'function' ? mutator(prev) : { ...prev, ...mutator };
+      const prevMood = detectSeasonMood({
+        weatherMood: prev.weatherMood,
+        selectedDate,
+        topic: prev.topic,
+        traits: prev.selectedTraits,
+        customTrait: prev.customTrait,
+        actionText: prev.actionText,
+      });
+      const nextMood = detectSeasonMood({
+        weatherMood: next.weatherMood,
+        selectedDate,
+        topic: next.topic,
+        traits: next.selectedTraits,
+        customTrait: next.customTrait,
+        actionText: next.actionText,
+      });
+
+      const topicOrMoodChanged = prev.topic !== next.topic || prevMood !== nextMood;
+      const isPresetAction =
+        !next.actionText?.trim() || ALL_PRESET_ACTIONS.has(next.actionText.trim());
+
+      if (topicOrMoodChanged && isPresetAction && mutator?.actionText === undefined) {
+        next.actionText = getRecommendedActions(next.topic, nextMood)[0];
+      }
+      return next;
+    };
+
     if (activePhotoId) {
       setPhotoQueue((prev) =>
-        prev.map((item) => {
-          if (item.id !== activePhotoId) return item;
-          const next = typeof mutator === 'function' ? mutator(item) : { ...item, ...mutator };
-          return next;
-        })
+        prev.map((item) => (item.id === activePhotoId ? applyWithSmartSync(item) : item))
       );
     } else {
-      setFallbackConfig((prev) =>
-        typeof mutator === 'function' ? mutator(prev) : { ...prev, ...mutator }
-      );
+      setFallbackConfig((prev) => applyWithSmartSync(prev));
     }
   };
 
@@ -104,9 +156,8 @@ export function HiClassStudio({
     return Array.from(new Set(list));
   }, [current.selectedTraits, current.customTrait]);
 
-  const computedDrafts = useMemo(() => {
-    if (current.manualDrafts) return current.manualDrafts;
-    return generateHiClassDrafts({
+  const generated = useMemo(() => {
+    const autoResult = generateHiClassDrafts({
       className,
       topic: current.topic.trim() || '오늘의 활동',
       studentNames: selectedStudents.map((s) => s.name),
@@ -114,17 +165,25 @@ export function HiClassStudio({
       customTrait: current.customTrait,
       actionText: current.actionText,
       hasPhoto: Boolean(activePhoto),
+      weatherMood: current.weatherMood,
+      selectedDate,
       tone: current.tone,
       length: current.length,
       includeClosing: current.includeClosing,
       includeHashtags: current.includeHashtags,
     });
+    return {
+      resolvedMood: autoResult.resolvedMood,
+      moodLabel: autoResult.moodLabel,
+      drafts: current.manualDrafts || autoResult.drafts,
+    };
   }, [
     current.manualDrafts,
     current.topic,
     current.selectedTraits,
     current.customTrait,
     current.actionText,
+    current.weatherMood,
     current.tone,
     current.length,
     current.includeClosing,
@@ -132,8 +191,15 @@ export function HiClassStudio({
     selectedStudents,
     className,
     activePhoto,
+    selectedDate,
   ]);
 
+  const recommendedActions = useMemo(
+    () => getRecommendedActions(current.topic, generated.resolvedMood),
+    [current.topic, generated.resolvedMood]
+  );
+
+  const computedDrafts = generated.drafts;
   const activeDraft = computedDrafts[current.selectedDraftIndex] || computedDrafts[0];
 
   const handleFiles = async (fileList) => {
@@ -145,8 +211,9 @@ export function HiClassStudio({
     for (let i = 0; i < imageFiles.length; i += 1) {
       const compressed = await compressActivityImage(imageFiles[i], 680);
       created.push({
-        ...createWorkspaceConfig(students, {
+        ...createWorkspaceConfig(students, selectedDate, {
           topic: baseSource.topic,
+          weatherMood: baseSource.weatherMood,
           selectedIds: baseSource.selectedIds,
           selectedTraits: baseSource.selectedTraits,
           customTrait: baseSource.customTrait,
@@ -199,9 +266,22 @@ export function HiClassStudio({
 
       if (!exists && autoLinkTraits) {
         const addedStudent = students.find((s) => s.id === id);
-        if (addedStudent?.traits?.length) {
+        const curMood = detectSeasonMood({
+          weatherMood: prev.weatherMood,
+          selectedDate,
+          topic: prev.topic,
+          traits: prev.selectedTraits,
+          customTrait: prev.customTrait,
+          actionText: prev.actionText,
+        });
+        const relevant = filterRelevantProfileTraits(
+          addedStudent?.traits || [],
+          prev.topic,
+          curMood
+        );
+        if (relevant.length > 0) {
           const merged = new Set(prev.selectedIds.length === 0 ? [] : prev.selectedTraits);
-          addedStudent.traits.slice(0, 2).forEach((t) => merged.add(t));
+          relevant.slice(0, 1).forEach((t) => merged.add(t));
           nextTraits = Array.from(merged);
         }
       }
@@ -224,12 +304,44 @@ export function HiClassStudio({
     }));
   };
 
+  const handleAnalyzePhotoWithAi = async () => {
+    if (!activePhoto) {
+      showNotice('먼저 활동 사진을 올려주세요!');
+      return;
+    }
+    if (!geminiKey.trim()) {
+      setShowAiKeyBox(true);
+      return;
+    }
+    setAiAnalyzing(true);
+    try {
+      const result = await analyzeActivityPhotoWithGemini({
+        apiKey: geminiKey,
+        dataUrl: activePhoto.dataUrl,
+        availableTopics: HICLASS_TOPICS,
+      });
+      updateCurrent((prev) => ({
+        ...prev,
+        weatherMood: result.weatherMood || 'auto',
+        topic: HICLASS_TOPICS.includes(result.topic) ? result.topic : prev.topic,
+        customTrait: result.trait || prev.customTrait,
+        actionText: result.actionText || prev.actionText,
+        manualDrafts: null,
+      }));
+      showNotice('🤖 사진 속 장면과 계절을 읽어 멘트를 자동 구성했어요!');
+    } catch (err) {
+      showNotice(err.message || '사진 AI 분석 중 오류가 발생했습니다.');
+    } finally {
+      setAiAnalyzing(false);
+    }
+  };
+
   const handleRegenerateAuto = () => {
     updateCurrent((prev) => ({
       ...prev,
       manualDrafts: null,
     }));
-    showNotice('✨ 사진 · 아이 특징에 맞춰 멘트 시안을 새로 조합했어요!');
+    showNotice(`✨ ${generated.moodLabel} 분위기에 맞춰 멘트 시안을 새로 조합했어요!`);
   };
 
   const handleEditDraft = (idx, text) => {
@@ -291,7 +403,17 @@ export function HiClassStudio({
     const matchedIds = students
       .filter((s) => (item.studentNames || []).includes(s.name))
       .map((s) => s.id);
-    const loadedConfig = createWorkspaceConfig(students, {
+    const autoRest = generateHiClassDrafts({
+      className,
+      topic: item.topic || '자유놀이',
+      studentNames: item.studentNames || [],
+      traits: item.traits || [],
+      hasPhoto: Boolean(item.photoDataUrl),
+      selectedDate,
+      tone: item.tone || 'warm',
+    }).drafts;
+
+    const loadedConfig = createWorkspaceConfig(students, selectedDate, {
       topic: item.topic || '자유놀이',
       selectedIds: matchedIds,
       selectedTraits: item.traits?.length ? item.traits : [],
@@ -300,14 +422,7 @@ export function HiClassStudio({
       selectedDraftIndex: 0,
       manualDrafts: [
         { id: 'draft-1', label: '시안 1 · 불러온 저장 멘트', text: item.text },
-        ...generateHiClassDrafts({
-          className,
-          topic: item.topic || '자유놀이',
-          studentNames: item.studentNames || [],
-          traits: item.traits || [],
-          hasPhoto: Boolean(item.photoDataUrl),
-          tone: item.tone || 'warm',
-        }).slice(1),
+        ...autoRest.slice(1),
       ],
     });
 
@@ -350,10 +465,10 @@ export function HiClassStudio({
       >
         <div>
           <h2 className="font-display" style={{ margin: 0, fontSize: '1.6rem' }}>
-            📸 하이클래스 · 활동 사진 &amp; 아이 특징·멘트 연동 스튜디오
+            📸 하이클래스 · 활동 사진 &amp; 계절·특징·멘트 연동 스튜디오
           </h2>
           <p style={{ margin: '5px 0 0', color: '#6b5e70' }}>
-            활동 사진을 올리고 아이와 특징을 고르면, <strong>활동 사진 · 아이 특징 · 멘트 시안 3종</strong>이 실시간으로 하나로 연동됩니다.
+            날짜·키워드(눈 놀이, 봄, 비 등)와 아이 특징을 자동으로 읽어 <strong>계절감 있는 자연스러운 멘트</strong>를 사진과 함께 연결해 드려요.
           </p>
         </div>
 
@@ -377,7 +492,7 @@ export function HiClassStudio({
             onChange={(e) => setAutoLinkTraits(e.target.checked)}
           />
           <Link2 size={15} color="#6b49c4" />
-          <span>아이 선택 시 프로필 특징 자동 연동</span>
+          <span>주제에 맞는 아이 특징 자동 연동</span>
         </label>
       </div>
 
@@ -389,18 +504,78 @@ export function HiClassStudio({
           alignItems: 'start',
         }}
       >
-        {/* LEFT: Photo + Topic + Linked Student Traits + Actions */}
+        {/* LEFT: Photo + Season/Mood + Topic + Linked Student Traits + Actions */}
         <div className="pastel-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* 1. Activity Photo Upload & Queue */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
               <span className="font-heading" style={{ fontSize: '1.08rem' }}>
                 1️⃣ 활동 사진 넣기 ({photoQueue.length}장)
               </span>
-              <span style={{ fontSize: '0.8rem', color: '#8a7973', fontWeight: 700 }}>
-                드래그 · 파일선택 · Ctrl+V 붙여넣기
-              </span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {activePhoto && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.8rem', background: '#f5f0ff', borderColor: '#d5c3fa', color: '#5b37b5' }}
+                    disabled={aiAnalyzing}
+                    onClick={handleAnalyzePhotoWithAi}
+                  >
+                    <Wand2 size={14} />
+                    <span>{aiAnalyzing ? '사진 읽는 중...' : 'AI 사진 자동 읽기'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.78rem' }}
+                  onClick={() => setShowAiKeyBox((v) => !v)}
+                  title="선택사항: Gemini API 키 설정 시 사진 속 장면을 AI가 자동으로 읽어줍니다"
+                >
+                  <KeyRound size={13} />
+                  <span>AI키</span>
+                </button>
+              </div>
             </div>
+
+            {showAiKeyBox && (
+              <div
+                style={{
+                  background: '#fcfaff',
+                  border: '2px solid #dfd3fb',
+                  borderRadius: 16,
+                  padding: 12,
+                  marginBottom: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#5b37b5' }}>
+                  선택사항 · Gemini API 키 (내 브라우저에만 저장되며, 키 없이도 계절·키워드 자동 연동이 동작합니다)
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    type="password"
+                    className="pastel-input"
+                    placeholder="AIza... Gemini API 키 입력"
+                    value={geminiKey}
+                    onChange={(e) => {
+                      setGeminiKey(e.target.value);
+                      saveGeminiKey(e.target.value);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-3d btn-lavender"
+                    style={{ minHeight: 38, whiteSpace: 'nowrap' }}
+                    onClick={() => setShowAiKeyBox(false)}
+                  >
+                    확인
+                  </button>
+                </div>
+              </div>
+            )}
 
             <input
               ref={fileInputRef}
@@ -445,8 +620,8 @@ export function HiClassStudio({
                 <ImagePlus size={20} />
                 <span>
                   {photoQueue.length > 0
-                    ? '활동 사진 더 추가하기 (사진마다 아이·특징·멘트 개별 연동)'
-                    : '클릭하거나 활동 사진을 끌어다 놓으세요! (여러 장 가능)'}
+                    ? '활동 사진 더 추가하기 (드래그 · 파일선택 · Ctrl+V)'
+                    : '클릭하거나 활동 사진을 끌어다 놓으세요! (Ctrl+V 가능)'}
                 </span>
               </div>
             </div>
@@ -521,10 +696,10 @@ export function HiClassStudio({
             )}
           </div>
 
-          {/* 2. Topic */}
+          {/* 2. Topic & Season/Weather Mood */}
           <div>
             <div className="font-heading" style={{ fontSize: '1.05rem', marginBottom: 8 }}>
-              2️⃣ 활동 주제
+              2️⃣ 활동 주제 &amp; 계절·날씨 분위기
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
               {HICLASS_TOPICS.map((t) => (
@@ -541,10 +716,39 @@ export function HiClassStudio({
             <input
               type="text"
               className="pastel-input"
-              placeholder="직접 입력 (예: 가을 낙엽 왕관 만들기)"
+              placeholder="직접 입력 (예: 하얀 눈 관찰 놀이, 가을 낙엽 줍기)"
               value={current.topic}
               onChange={(e) => updateCurrent({ topic: e.target.value, manualDrafts: null })}
             />
+
+            {/* Weather/Season selector */}
+            <div
+              style={{
+                marginTop: 10,
+                background: '#eef8ff',
+                border: '1.5px solid #c3e4fc',
+                borderRadius: 16,
+                padding: '10px 12px',
+              }}
+            >
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#186aa5', marginBottom: 6 }}>
+                🌤️ 현재 반영된 계절·날씨: <strong>{generated.moodLabel}</strong>{' '}
+                {current.weatherMood === 'auto' && '(날짜·키워드 자동 감지)'}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                {WEATHER_MOODS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`chip-toggle ${current.weatherMood === m.id ? 'on' : ''}`}
+                    style={{ minHeight: 30, padding: '3px 9px', fontSize: '0.8rem' }}
+                    onClick={() => updateCurrent({ weatherMood: m.id, manualDrafts: null })}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* 3. Students & Linked Traits/Notes */}
@@ -678,7 +882,7 @@ export function HiClassStudio({
           {/* 4. Traits */}
           <div>
             <div className="font-heading" style={{ fontSize: '1.05rem', marginBottom: 8 }}>
-              4️⃣ 아이의 특징 · 모습 (실시간 멘트 반영)
+              4️⃣ 아이의 특징 · 활동 포인트 (관형형·명사구 모두 자연스럽게 연동!)
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
               {HICLASS_TRAITS.map((tr) => (
@@ -695,26 +899,27 @@ export function HiClassStudio({
             <input
               type="text"
               className="pastel-input"
-              placeholder="추가 특징 직접 입력 (예: 손끝이 야무지고 친구를 잘 배려하는)"
+              placeholder="직접 입력 (예: 친구와 다정하게 눈 관찰 놀이, 눈을 반짝이며 웃는)"
               value={current.customTrait}
               onChange={(e) => updateCurrent({ customTrait: e.target.value, manualDrafts: null })}
             />
           </div>
 
-          {/* 5. Actions */}
+          {/* 5. Actions (Subject & Weather synced!) */}
           <div>
             <div className="font-heading" style={{ fontSize: '1.05rem', marginBottom: 8 }}>
-              5️⃣ 사진 속에서 했던 행동
+              5️⃣ 사진 속에서 했던 행동 ({generated.moodLabel} · {current.topic} 추천)
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-              {HICLASS_ACTIONS_QUICK.map((act, i) => (
+              {recommendedActions.map((act, i) => (
                 <button
                   key={act}
                   type="button"
                   className={`chip-toggle ${current.actionText === act ? 'on' : ''}`}
                   onClick={() => updateCurrent({ actionText: act, manualDrafts: null })}
+                  title={act}
                 >
-                  빠른문구 {i + 1}
+                  추천 문구 {i + 1}
                 </button>
               ))}
             </div>
@@ -776,7 +981,7 @@ export function HiClassStudio({
 
           <button type="button" className="btn-3d btn-lavender" style={{ width: '100%', minHeight: 50 }} onClick={handleRegenerateAuto}>
             <Sparkles size={19} />
-            <span>사진 · 특징 반영해 멘트 3가지 새로 조합</span>
+            <span>계절·특징 반영해 멘트 3가지 새로 조합</span>
           </button>
         </div>
 
@@ -797,18 +1002,32 @@ export function HiClassStudio({
               <h3 className="font-heading" style={{ margin: 0, fontSize: '1.18rem', color: '#5b37b5' }}>
                 📱 하이클래스 연동 미리보기 (사진 · 특징 · 선택 시안)
               </h3>
-              <span
-                style={{
-                  background: '#f3edff',
-                  color: '#5b37b5',
-                  padding: '4px 11px',
-                  borderRadius: 999,
-                  fontSize: '0.82rem',
-                  fontWeight: 700,
-                }}
-              >
-                {activeDraft?.label} 연결됨
-              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    background: '#eef8ff',
+                    color: '#186aa5',
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {generated.moodLabel}
+                </span>
+                <span
+                  style={{
+                    background: '#f3edff',
+                    color: '#5b37b5',
+                    padding: '4px 11px',
+                    borderRadius: 999,
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {activeDraft?.label} 연결됨
+                </span>
+              </div>
             </div>
 
             {/* Integrated Photo Display */}
@@ -840,7 +1059,7 @@ export function HiClassStudio({
                     border: '1.5px solid #eadcd0',
                   }}
                 >
-                  🌼 {className} · {current.topic}
+                  {generated.moodLabel.split(' ')[0]} {className} · {current.topic}
                 </span>
               </div>
             ) : (
@@ -963,13 +1182,12 @@ export function HiClassStudio({
               <h3 className="font-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
                 ✨ 생성된 멘트 시안 (누르면 위 사진 카드에 연동!)
               </h3>
-              {current.manualDrafts && (
+              {current.manualDrafts ? (
                 <button type="button" className="icon-btn" onClick={handleRegenerateAuto}>
                   <RotateCcw size={14} />
                   <span>자동 연동 복원</span>
                 </button>
-              )}
-              {!current.manualDrafts && (
+              ) : (
                 <button type="button" className="icon-btn" onClick={handleRegenerateAuto}>
                   <RefreshCw size={14} />
                   <span>다시 조합</span>

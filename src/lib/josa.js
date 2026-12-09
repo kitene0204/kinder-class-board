@@ -47,6 +47,13 @@ export function josa(word, pair) {
       return `${s}${batchim ? '아' : '야'}`;
     case '이랑/랑':
       return `${s}${batchim ? '이랑' : '랑'}`;
+    case '으로/로': {
+      if (!batchim) return `${s}로`;
+      const code = s.charCodeAt(s.length - 1);
+      // ㄹ 받침(종성 인덱스 8)은 '로' 사용
+      const isRieul = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 === 8;
+      return `${s}${isRieul ? '로' : '으로'}`;
+    }
     case '이/':
       return `${s}${batchim ? '이' : ''}`;
     default:

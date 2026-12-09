@@ -335,6 +335,7 @@ export default function App() {
         {activeTab === 'hiclass' && (
           <HiClassStudio
             className={state.className || '햇살반'}
+            selectedDate={selectedDate}
             students={state.students}
             history={state.hiclassHistory || []}
             onSaveToHistory={handleSaveHiClass}
